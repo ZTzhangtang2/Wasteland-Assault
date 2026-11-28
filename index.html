@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<link rel="icon" type="image/png" href="https://s3.bmp.ovh/2026/11/27/ov4tNDe6.png">
-<link rel="apple-touch-icon" href="https://s3.bmp.ovh/2026/11/27/ov4tNDe6.png">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/ZTzhangtang2/Wasteland-Assault/refs/heads/main/rounded-512x512.png">
+<link rel="apple-touch-icon" href="https://raw.githubusercontent.com/ZTzhangtang2/Wasteland-Assault/refs/heads/main/rounded-512x512.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
@@ -7461,13 +7461,19 @@ function rawAK47(){
     /* ---------- 几何小工具 ---------- */
     const G = new THREE.Group();
     G.scale.setScalar(.88);
+    /* 机械瞄具（表尺叶片 / 护耳 / 前准星）单独收进一个组：装了红点、全息或
+       倍镜之后由 setGunParts 整组隐藏，免得镜筒前面还竖着一套铁瞄。 */
+    const ironSights = new THREE.Group();
+    G.add(ironSights);
+    G.userData.ironSights = ironSights;
+    let sightTarget = null;
     /* G is the root */
     function A(g, m, p = [0, 0, 0], r = [0, 0, 0]) {
         const o = new THREE.Mesh(g, m);
         o.position.set(...p);
         o.rotation.set(...r);
         o.castShadow = o.receiveShadow = true;
-        G.add(o);
+        (sightTarget || G).add(o);
         return o;
     }
     const RB = (w, h, d, m, p, r = [0, 0, 0], rad = .002) => A(new RBG(w, h, d, 2, rad), m, p, r);
@@ -7703,6 +7709,7 @@ function rawAK47(){
         s.lineTo(.014, 0);
         s.closePath();
     });
+    sightTarget = ironSights;
     const rearLeaf = EX(leafShape, .011, ST, 0, .0008);
     rearLeaf.position.set(.232, .082, 0);
     rearLeaf.rotation.y = Z; // 挤出方向转为沿枪管轴向
@@ -7729,19 +7736,22 @@ function rawAK47(){
             depthWrite: false
         }),
         [.2262, .0915, 0], [0, -Z, 0]);
+    sightTarget = null;
 
     /* ---------- 导气箍 / 准星护圈 / 前背带环 ---------- */
     RB(.036, .052, .038, ST, [.492, .045, 0], [0, 0, 0], .003);
     RB(.030, .020, .030, ST, [.492, .075, 0], [0, 0, 0], .002);
     CY(.005, .005, .026, ST, [.478, .058, 0], [0, 0, Z + .5], 12);
+    sightTarget = ironSights;
     const ear = EX(S(s => {
         s.absarc(0, 0, .0220, Math.PI, 2 * Math.PI, false);
         s.absarc(0, 0, .0180, 2 * Math.PI, Math.PI, true);
     }), .020, ST, 0, .0008);
     ear.position.set(.492, .098, 0);
     ear.rotation.y = Z;
-    CY(.0032, .0032, .004, ST, [.492, .078, 0], [0, 0, 0], 12);
     CY(.0013, .0018, .020, BL, [.492, .087, 0], [0, 0, 0], 10);
+    sightTarget = null;
+    CY(.0032, .0032, .004, ST, [.492, .078, 0], [0, 0, 0], 12);
     RB(.014, .014, .006, ST, [.492, .030, -.024]);
     A(new THREE.TorusGeometry(.0075, .0016, 8, 16), ST, [.492, .021, -.026]);
 
@@ -8509,7 +8519,13 @@ inst(new T.BoxGeometry(.0015, .0022, .056), M.aluDk, Array.from({
 })));
 [-1, 1].forEach(s => [-.055, .005].forEach(y => screw([.452, y, s * .034], 'z', .0035)));
 
-/* ---------- 光学瞄准镜（S&B PM II 5-25×56 形态） ---------- */
+/* ---------- 光学瞄准镜（S&B PM II 5-25×56 形态） ----------
+   整块收进 builtinScope 组：AWM 自带一只大倍镜，玩家再装红点 / 全息时
+   两只镜会同时出现在枪上（「装了个寂寞」）。装了配件镜就整组隐藏。 */
+const builtinScope = new T.Group();
+root.add(builtinScope);
+root.userData.ironSights = builtinScope;
+addTarget = builtinScope;
 lathe([
     [.0265, 0],
     [.0292, 0],
@@ -8634,6 +8650,8 @@ knurl([.135, SY, 0], 'x', .0228, .012, 36, M.scope);
     });
 });
 
+addTarget = root;      /* 瞄具块结束，后面的两脚架 / 背带环仍归枪身 */
+
 /* ---------- 折叠两脚架（展开状态）+ 前背带环 ---------- */
 box(.046, .018, .034, M.rec, [-.395, -.060, 0]);
 cyl(.006, .006, .060, M.aluDk, [-.395, -.076, 0], 'z');
@@ -8698,6 +8716,19 @@ function wrapVM(raw, cfg){
   eject.position.set(cfg.eject[0], cfg.eject[1], cfg.eject[2] + s);
   body.add(eject);
   const hands = new T.Group(); G.add(hands);
+  /* 新枪的手：原版 4 把枪自带手套，程序化这 5 把以前只有一只空 Group，
+     举枪时枪是浮在空中的。每把枪在 CFG.hands 里给左右手的落点 / 朝向。 */
+  if (cfg.hands){
+    const placeHand = (flip, spec)=>{
+      if (!spec) return;
+      const h = makeHand(flip);
+      h.position.set(spec.p[0]*k, spec.p[1]*k, spec.p[2]*k);
+      if (spec.r) h.rotation.set(spec.r[0], spec.r[1], spec.r[2]);
+      hands.add(h);
+    };
+    placeHand(false, cfg.hands.rh);
+    placeHand(true,  cfg.hands.lh);
+  }
 
   /* 瞄具锚点：挂在 body 空间，沿枪管 ±Z、顶部 +Y。这里只放一个空 Object3D，
      真正的 3D 瞄具（红点 / 倍镜 / 热成像）由主脚本的 mountNewOptic 按装备的
@@ -8758,6 +8789,8 @@ function wrapVM(raw, cfg){
   vm.optic    = null;            /* 当前已挂上的 3D 瞄具组（旧路径，保留） */
   vm.varAnchor  = varAnchor;     /* 配件总锚点 */
   vm.varGroups  = {};            /* 本轮挂上的配件：muzzle / grip / mag / optic */
+  vm.ironSights = (inner.userData && inner.userData.ironSights) || null;
+                                 /* 原厂机瞄 / 自带倍镜：装瞄具时整组隐藏 */
   vm.opticGlass = [];            /* 可调透明度的镜片材质 */
   /* 挂点表在模块 9.5 才初始化，这里只记下 id，用到时（setGunParts）再查表，
      避免 TDZ：buildRifle 等在文件前半段就被调用了。 */
@@ -8777,23 +8810,33 @@ const CFG = {
   scar_l : { scale:0.01, boost:1.18, rotY: Math.PI/2, mountId:'scar_l', zShift:-0.3605,
              ironYm:0.0814, anchorZ:-0.18, adsZ:-0.866, adsRef:0.986,
              muzzle:[0,0.010,-0.430], eject:[0.030,0.040,-0.060],
-             base:[0.205,-0.243,-0.928], rot:[-0.028,0.082,0.055] },
+             base:[0.205,-0.243,-0.928], rot:[-0.028,0.082,0.055],
+             hands:{ rh:{p:[0.010,-0.115,0.055], r:[0.30,0,0.10]},
+                     lh:{p:[-0.008,-0.075,-0.290], r:[0.05,0,-0.18]} } },
   glock17: { scale:0.01, boost:1.45, rotY: Math.PI/2, mountId:'glock17', zShift:-0.0940,
              ironYm:0.0555, anchorZ:-0.06, adsZ:-0.4935, adsRef:0.6235,
              muzzle:[0,0.037,-0.103], eject:[0.022,0.045,0.000],
-             base:[0.175,-0.232,-0.754], rot:[-0.022,0.072,0.050] },
+             base:[0.175,-0.232,-0.754], rot:[-0.022,0.072,0.050],
+             hands:{ rh:{p:[0.008,-0.100,0.040], r:[0.28,0,0.12]},
+                     lh:{p:[-0.036,-0.090,0.015], r:[0.34,0.22,-0.30]} } },
   ak47   : { scale:1.00, boost:1.08, rotY: Math.PI/2, mountId:'ak47', zShift:-0.2160,
              ironYm:0.1080, anchorZ:-0.30, adsZ:-0.866, adsRef:0.986,
              muzzle:[0,0.045,-0.643], eject:[0.035,0.055,-0.030],
-             base:[0.205,-0.243,-0.928], rot:[-0.028,0.082,0.055] },
+             base:[0.205,-0.243,-0.928], rot:[-0.028,0.082,0.055],
+             hands:{ rh:{p:[0.010,-0.120,0.060], r:[0.30,0,0.10]},
+                     lh:{p:[-0.010,-0.080,-0.455], r:[0.05,0,-0.18]} } },
   aa12   : { scale:0.01, boost:1.35, rotY: Math.PI/2, mountId:'aa12', zShift:-0.3785,
              ironYm:0.0785, anchorZ:-0.12, adsZ:-1.033, adsRef:1.653,
              muzzle:[0,0.019,-0.380], eject:[0.035,0.045,-0.020],
-             base:[0.222,-0.255,-0.986], rot:[-0.023,0.086,0.055] },
+             base:[0.222,-0.255,-0.986], rot:[-0.023,0.086,0.055],
+             hands:{ rh:{p:[0.008,-0.110,0.060], r:[0.38,0,0.10]},
+                     lh:{p:[-0.008,-0.070,-0.285], r:[0.06,0,-0.15]} } },
   awm    : { scale:1.00, boost:1.06, rotY:-Math.PI/2, mountId:'awm', zShift:-0.3170,
              ironYm:0.1347, anchorZ:0.22, adsZ:-0.6205, adsRef:0.7105, opticFlip:true,
              muzzle:[0,0.000,-0.792], eject:[0.035,0.035,0.020],
-             base:[0.224,-0.262,-1.160], rot:[-0.022,0.084,0.055], bolt:true }
+             base:[0.224,-0.262,-1.160], rot:[-0.022,0.084,0.055], bolt:true,
+             hands:{ rh:{p:[0.010,-0.130,0.095], r:[0.26,0,0.10]},
+                     lh:{p:[-0.012,-0.085,-0.430], r:[0.04,0,-0.16]} } }
 };
 
 /* ---- 原版 4 把枪的 CFG ----
@@ -9960,11 +10003,15 @@ window.setGunParts = window.setGunParts0 = function(vm, list){
     vm.varGroups.optic.userData.glow = v.group.userData.glow || null;
     vm.optYm = ym;
     vm.hasOptic = true;
+    vm.optKind = L.optic;              /* 红点 / 全息 / 倍镜：开镜推镜距离按类型区分 */
   } else {
     vm.optYm = null;
     vm.hasOptic = false;
+    vm.optKind = null;
   }
   vm.adsYm = (vm.optYm != null ? vm.optYm : vm.ironYm);
+  /* 装了瞄具就不再显示原厂机瞄（AK 的表尺/准星、AWM 的自带大倍镜） */
+  if (vm.ironSights) vm.ironSights.visible = !L.optic;
   if (typeof VM_SCALE !== 'undefined')
     vm.adsPos.y = -(vm.adsYm * (vm.boost || 1)) * VM_SCALE;
   /* ---- 枪口 ---- */
@@ -11453,8 +11500,22 @@ function layoutCrosshair(){
      hard-edged while landing dead centre wherever the display can express it:
      at 2x an odd viewport still has a whole device pixel at the middle. */
   const snap = v => Math.round(v * d) / d + 'px';
-  cv.style.left = snap(innerWidth /2 - XH.size/2);
-  cv.style.top  = snap(innerHeight/2 - XH.size/2);
+  /* 准星要贴的是「3D 画布的实际显示矩形中心」，不是 innerWidth/innerHeight。
+     子弹永远沿相机中心飞出，也就是画布中心；而画布尺寸和视口偶尔会脱节
+     （进出全屏的那一两帧、移动端转屏、地址栏收起），此时还按视口算就会让
+     准星和弹着点错开几像素到几十像素——看起来就是「弹道比准心偏一点」。
+     桌面端两者相等，这段等价于原逻辑，不会有副作用。 */
+  const cr = (renderer && renderer.domElement && renderer.domElement.getBoundingClientRect)
+           ? renderer.domElement.getBoundingClientRect() : null;
+  const host = cv.parentElement;
+  const hr = (host && host.getBoundingClientRect) ? host.getBoundingClientRect() : null;
+  let ccx = innerWidth / 2, ccy = innerHeight / 2;
+  if (cr && cr.width > 1 && cr.height > 1){
+    ccx = cr.left + cr.width  / 2 - (hr ? hr.left : 0);
+    ccy = cr.top  + cr.height / 2 - (hr ? hr.top  : 0);
+  }
+  cv.style.left = snap(ccx - XH.size/2);
+  cv.style.top  = snap(ccy - XH.size/2);
   XH.dpr = d;
   XH.cx  = Math.round(cv.width /2);
   XH.cy  = Math.round(cv.height/2);
@@ -11529,7 +11590,11 @@ function updateCrosshair(dt){
   if (iA !== XH._last){ XH._last = iA; drawCrosshair(iA); }
 
   /* scope overlay owns the screen centre once it's up */
-  const scopeK = w.scope ? clamp((player.adsEase-0.45)/0.40, 0, 1) : 0;
+  /* 装了红点 / 全息就别拉狙击镜遮罩：AWM 自带 scope 标记，否则红点开镜还是
+     一整圈黑幕 + 十字分划。 */
+  const _vmNow = w.vm;
+  const _reflexNow = !!(_vmNow && (_vmNow.optKind==='reddot' || _vmNow.optKind==='microdot' || _vmNow.optKind==='holo'));
+  const scopeK = (w.scope && !_reflexNow) ? clamp((player.adsEase-0.45)/0.40, 0, 1) : 0;
   if (scopeK !== UI._scopeK){
     UI._scopeK = scopeK;
     UI.scope.style.opacity = scopeK;
@@ -14717,7 +14782,10 @@ function updatePlayer(dt){
   const adsSpeed = 1 / (wpn.adsTime||0.20);
   player.adsK = clamp(player.adsK + (adsWant?adsSpeed:-adsSpeed)*dt, 0, 1);
   player.adsEase = easeInOutCubic(player.adsK);
-  const scoped = !!wpn.scope && player.adsEase > 0.55;
+  /* 枪上装了红点 / 全息时不再走 2D 倍镜遮罩：AWM 自带 scope 标记，不挡的话
+     装个红点开镜却弹出一整圈狙击镜，等于白装。 */
+  const reflexOptic = wpn.vm && (wpn.vm.optKind==='reddot' || wpn.vm.optKind==='microdot' || wpn.vm.optKind==='holo');
+  const scoped = !!wpn.scope && !reflexOptic && player.adsEase > 0.55;
 
   /* scope sway: two slow sines at different rates so the drift never repeats
      on an obvious beat. holding shift settles it for three seconds. */
@@ -15249,7 +15317,14 @@ function updateViewmodel(dt, mdx, mdy){
      read larger on screen. */
   {
     const ref = vm.adsRef || 0.68;
-    const dolly = VM_ADS_DOLLY * ae;
+    /* 红点 / 全息是「贴眼」用的镜种：镜窗本身小，按倍镜那套 0.22m 推镜
+       看进去只有硬币大。这里再往前推一段，镜窗和里面的视野一起放大；
+       倍镜（scope2/scope4/thermal）不改，免得贴到目镜上。 */
+    const reflex = (vm.optKind === 'reddot' || vm.optKind === 'microdot' || vm.optKind === 'holo');
+    /* 按枪的 ADS 距离等比多推 18%：AWM 的 adsPos.z 本来就近（-0.62），
+       固定 +0.16 会把镜窗推到糊脸；等比之后各枪「变大」的幅度一致。 */
+    const extraDolly = reflex ? Math.abs(vm.adsPos.z) * 0.18 : 0;
+    const dolly = (VM_ADS_DOLLY + extraDolly) * ae;
     const gain = 1 + (VM_ADS_SIGHT_GAIN - 1) * ae;
     const f = Math.atan(Math.tan(VM_FOV*PI/360) * ref/(ref+dolly) / gain) * 360/PI;
     if (vmCamera.position.z !== dolly || vmCamera.fov !== f){
@@ -15472,7 +15547,7 @@ function resetWorldState(){
    全屏会让视口真的变大，onResize 里对地址栏抖动做的防抖必须给它开例外，
    否则画布会停在旧高度、屏幕下方露出黑边。 */
 const FS = { pending:false, needGesture:false, userExited:false, entered:false,
-             tries:0, forceResize:false };
+             tries:0, forceResize:false, settleUntil:0 };
 function fsElement(){
   const d = document;
   return d.fullscreenElement || d.webkitFullscreenElement ||
@@ -17369,9 +17444,12 @@ function survivalTick(dt){
       for (const e of enemies) if (!e.dead) alive++;
       if (alive === 0) survivalWaveClear();
     }
-    survEventTick(dt);
     artyTick(dt);
   }
+  /* 补给箱拾取两端都要判（房主 + 客机）；事件推进 / 刷怪 / 倒计时仍只在房主端。
+     以前这一行被关在 !NET.guest 里，客机永远不跑 supplyTick —— 于是队友走到
+     空投上毫无反应，只有房主能捡。 */
+  survEventTick(dt);
   cleanupCorpses();
   updateBossBar();
 }
@@ -18093,9 +18171,13 @@ function onFullscreenChange(){
   else if (FS.entered) FS.userExited = true;
   /* 全屏切换是真实视口变化，强制重建渲染目标，别被地址栏防抖吞掉 */
   FS.forceResize = true;
+  /* 再开一段「落定窗口」：全屏动画 + 安全区 + 地址栏的连锁变化往往拖到
+     1s 之后才停，这期间的每次 resize 都不许走防抖早退。 */
+  FS.settleUntil = Date.now() + 1600;
   setTimeout(()=>{ if (IS_TOUCH) applyPadLayout(); }, 120);
   setTimeout(()=>{ FS.forceResize = true; onResize(); }, 180);
   setTimeout(()=>{ FS.forceResize = true; onResize(); if (IS_TOUCH) applyPadLayout(); }, 480);
+  setTimeout(()=>{ FS.forceResize = true; onResize(); }, 1000);
   /* 桌面端：全屏还在 pending 时申请的指针锁可能被拒，全屏落地后补一次 */
   if (inside && !IS_TOUCH && G.started && !G.over && !G.paused &&
       !MMAP.open && !shopOpen && !document.pointerLockElement) requestLock();
@@ -18103,7 +18185,10 @@ function onFullscreenChange(){
 document.addEventListener('fullscreenchange', onFullscreenChange);
 document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 /* 转屏后按钮文案跟着变：iOS 没有方向锁，只能靠用户手动横置 */
-addEventListener('orientationchange', ()=>setTimeout(syncRotateButtons, 260));
+addEventListener('orientationchange', ()=>{
+  FS.settleUntil = Date.now() + 1600;
+  setTimeout(syncRotateButtons, 260);
+});
 try{
   if (LANDSCAPE_MQ){
     if (LANDSCAPE_MQ.addEventListener) LANDSCAPE_MQ.addEventListener('change', syncRotateButtons);
@@ -18643,14 +18728,24 @@ function syncStats(){
    例外：进入 / 退出全屏是真实视口变化，即使高度只差几十像素也必须重建，
    否则画布仍按旧高度绘制，屏幕下方会露出黑边。 */
 let lastRW = innerWidth, lastRH = innerHeight, lastFS = !!fsElement(), resizeT = 0;
+const _vpSize = new THREE.Vector2();
 function onResize(){
   const w = innerWidth, h = innerHeight, fsNow = !!fsElement();
   const force = !!FS.forceResize; FS.forceResize = false;
-  if (w === lastRW && h === lastRH && fsNow === lastFS){
+  /* 全屏 / 转屏落地后的一秒多里，视口会连着抖好几次（浏览器动画、地址栏、
+     安全区）。这段窗口内每一次都要当真重建，否则画布会落后于视口一截，
+     而准星已经按新视口摆好 —— 弹道（画面中心）就压不到准心上了。 */
+  const settle = Date.now() < (FS.settleUntil || 0);
+  /* 尺寸"看起来"没变，画布也可能是旧的（上一轮 setSize 被防抖吞掉），
+     所以拿渲染器的真实尺寸校一次，别只信缓存的两个数字。 */
+  renderer.getSize(_vpSize);
+  const canvasOk = Math.abs(_vpSize.x - w) < 1 && Math.abs(_vpSize.y - h) < 1;
+  if (w === lastRW && h === lastRH && fsNow === lastFS && canvasOk){
     layoutCrosshair();        /* 尺寸没变：准星跟着中心走，别重建渲染目标 */
     return;
   }
-  if (!force && IS_TOUCH && w === lastRW && Math.abs(h - lastRH) < 100 && fsNow === lastFS){
+  if (!force && !settle && canvasOk && IS_TOUCH &&
+      w === lastRW && Math.abs(h - lastRH) < 100 && fsNow === lastFS){
     layoutCrosshair(); return;
   }
   lastRW = w; lastRH = h; lastFS = fsNow;
@@ -18690,6 +18785,33 @@ allocTargets.onResize = ()=>{
   PS_SOFT.pts.material.uniforms.hscale.value  = RTH*0.5;
 };
 allocTargets.onResize();
+
+/* ---- 视口自检 ----------------------------------------------------------
+   个别环境（移动端全屏 / 转屏 / 部分 Android WebView）最终根本不派 resize，
+   画布就会长期停在旧尺寸：画面中心（= 子弹飞的方向）和准星于是错开，表
+   现出来正是「全屏时弹道比准心偏一点，窗口模式反而准」。
+   0.6s 量一次，连续两次对不上才真的重建，避免地址栏抖动诱发反复分配；
+   尺寸对上时再顺手把准星贴回画布中心，兜住 layoutCrosshair 漏掉的时机。 */
+let _vpBad = 0;
+setInterval(()=>{
+  if (document.hidden) return;
+  const w = innerWidth, h = innerHeight;
+  renderer.getSize(_vpSize);
+  if (Math.abs(_vpSize.x - w) > 1 || Math.abs(_vpSize.y - h) > 1){
+    if (++_vpBad >= 2){ _vpBad = 0; FS.forceResize = true; onResize(); }
+    return;
+  }
+  _vpBad = 0;
+  const cv = document.getElementById('cross'), cnv = renderer.domElement;
+  if (!cv || !cnv || !cv.getBoundingClientRect) return;
+  const cr = cnv.getBoundingClientRect(), xr = cv.getBoundingClientRect();
+  /* 阈值给 2px：位置是往设备像素上舍入的，半像素级的残差是正常现象，
+     拿 0.5px 去判会让准心每 600ms 重绘一次。 */
+  if (Math.abs((xr.left + xr.width  / 2) - (cr.left + cr.width  / 2)) > 2 ||
+      Math.abs((xr.top  + xr.height / 2) - (cr.top  + cr.height / 2)) > 2){
+    layoutCrosshair();
+  }
+}, 600);
 
 /* =========================================================================
    21. MAIN LOOP
@@ -36559,6 +36681,14 @@ function boot(){
      旧实现每帧执行 p.gearSpeedMul *= M.gearMul：轻量档乘 1 看不出来，
      一旦捡满变 0.66 就会逐帧指数衰减到 0，玩家被钉在原地。
      现在只按背包格数（BAG_CAP）限制，不再改任何速度 / 冲刺 / 滑铲字段。 */
+  /* 注意：文件顶部的 var _origGearTick = window.g_gearTick 是本 IIFE **解析时**
+     执行的，而宿主（第 19 个脚本块）的 patchGlobals() 要到 DOMContentLoaded
+     才把真正的 gearTick 挂到 window 上 —— 那一刻拿到的是 undefined，包装层
+     于是把真正的每帧逻辑整段吞掉：药品读条停在 0、烟雾 / 火焰不衰减。
+     在装上包装之前补抓一次真实实现。 */
+  if(typeof _origGearTick!=='function' && typeof window.g_gearTick==='function'){
+    _origGearTick=window.g_gearTick;
+  }
   window.g_gearTick=function(dt){
     if(typeof _origGearTick==='function'){ try{ _origGearTick(dt); }catch(e){} }
   };
